@@ -1,807 +1,668 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Bangalore Street Collectathon</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        html, body { 
-            width: 100%; height: 100%; 
-            background: #000; 
-            overflow: hidden;
-            display: flex; 
-            justify-content: center; 
-            align-items: center;
-            -webkit-tap-highlight-color: transparent;
-            touch-action: manipulation;
-        }
-        canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Bangalore Street Collectathon</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;touch-action:none;-webkit-tap-highlight-color:transparent}
+#game{width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges}
+</style>
 </head>
 <body>
+<div id="game"></div>
 <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
 <script>
+'use strict';
+
 // ============================================================
-// BANGALORE STREET COLLECTATHON
-// A love letter game by Kush for Manna
+// AUDIO MANAGER - Procedural 8-bit sounds
 // ============================================================
-
-// ---- GAME DATA ----
-const GAME_DATA = {
-    locations: [
-        {
-            key: 'momos_aunty',
-            name: 'Momos Aunty',
-            dialog: "Here's a hot plate of\nmomos for you!",
-            itemKey: 'momos',
-            itemName: 'Plate of Momos',
-        },
-        {
-            key: 'blr_brewing',
-            name: 'BLR Brewing Co',
-            dialog: "One chilled craft beer,\ncoming up!",
-            itemKey: 'beer',
-            itemName: 'Craft Beer',
-        },
-        {
-            key: 'asha_tiffin',
-            name: 'Asha Tiffin',
-            dialog: "Chilli paneer and noodles,\nfresh off the stove!",
-            itemKey: 'chilli_paneer',
-            itemName: 'Chilli Paneer & Noodles',
-        },
-        {
-            key: 'schezuan_dragon',
-            name: 'Schezuan Dragon',
-            dialog: "A bowl of manchow soup\nfor the road!",
-            itemKey: 'manchow_soup',
-            itemName: 'Manchow Soup',
-        },
-        {
-            key: 'tea_stall',
-            name: 'Tea Stall',
-            dialog: "Nothing like a hot cup\nof chai!",
-            itemKey: 'tea',
-            itemName: 'Hot Chai',
-        },
-        {
-            key: 'flower_shop',
-            name: 'Flower Shop',
-            dialog: "Roses, sunflowers, and\nlilies - a beautiful bouquet!",
-            itemKey: 'flowers',
-            itemName: 'Flower Bouquet',
-        },
-    ],
-    itemKeys: ['momos', 'beer', 'chilli_paneer', 'manchow_soup', 'tea', 'flowers'],
-};
-
-// ---- GAME STATE ----
-const STATE = {
-    selectedCharacter: null, // 'kush' or 'manna'
-    giftCharacter: null,     // the other one
-    collectedItems: [],
-    currentLocation: 0,
-};
-
-function resetState() {
-    STATE.selectedCharacter = null;
-    STATE.giftCharacter = null;
-    STATE.collectedItems = [];
-    STATE.currentLocation = 0;
-}
-
-// ---- BOOT SCENE (Preload all assets) ----
-class BootScene extends Phaser.Scene {
-    constructor() { super('BootScene'); }
-
-    preload() {
-        // Loading bar
-        const w = 240, h = 160;
-        const barW = 160, barH = 10;
-        const barX = (w - barW) / 2, barY = h / 2;
-        
-        const bg = this.add.rectangle(w/2, barY + barH/2, barW, barH, 0x333333);
-        const bar = this.add.rectangle(barX, barY, 0, barH, 0x6cb4ee).setOrigin(0, 0);
-        const loadText = this.add.text(w/2, barY - 14, 'Loading...', {
-            fontSize: '8px', fontFamily: 'monospace', color: '#ffffff'
-        }).setOrigin(0.5);
-
-        this.load.on('progress', (val) => { bar.width = barW * val; });
-        this.load.on('complete', () => { loadText.destroy(); bg.destroy(); bar.destroy(); });
-
-        // UI assets
-        this.load.image('textbox', 'assets/ui/gba_textbox_frame_240x48_solid.png');
-        this.load.image('textbox_semi', 'assets/ui/gba_textbox_frame_240x48_semi.png');
-        this.load.image('popup_frame', 'assets/ui/gba_item_get_popup_80x32_frame_solid.png');
-        this.load.image('popup_semi', 'assets/ui/gba_item_get_popup_80x32_frame_semi.png');
-        this.load.image('logo', 'assets/logo/logo.png');
-
-        // Hearts
-        this.load.image('heart_yellow', 'assets/ui/heart_yellow_full.png');
-        this.load.image('heart_blue', 'assets/ui/heart_blue_full.png');
-        this.load.image('heart_purple', 'assets/ui/heart_purple_full.png');
-
-        // Characters (all poses)
-        ['kush', 'manna'].forEach(char => {
-            ['front', 'back', 'left', 'right'].forEach(pose => {
-                this.load.image(`${char}_${pose}`, `assets/characters/${char}_${pose}.png`);
+class AudioManager {
+    constructor() {
+        this.ctx = null;
+        this.bgmGain = null;
+        this.sfxGain = null;
+        this.bgmPlaying = false;
+    }
+    init() {
+        if (this.ctx) return;
+        try {
+            this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+            this.bgmGain = this.ctx.createGain();
+            this.bgmGain.gain.value = 0.1;
+            this.bgmGain.connect(this.ctx.destination);
+            this.sfxGain = this.ctx.createGain();
+            this.sfxGain.gain.value = 0.13;
+            this.sfxGain.connect(this.ctx.destination);
+        } catch(e) { console.warn('Audio unavailable'); }
+    }
+    resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); }
+    _n(freq, type, start, dur, vol, dest) {
+        if (!this.ctx) return;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = type; o.frequency.value = freq;
+        g.gain.setValueAtTime(vol, start);
+        g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+        o.connect(g); g.connect(dest || this.sfxGain);
+        o.start(start); o.stop(start + dur + 0.01);
+    }
+    playBeep() { if(!this.ctx)return; this._n(700+Math.random()*200,'square',this.ctx.currentTime,0.03,0.05); }
+    playSelect() { if(!this.ctx)return; const t=this.ctx.currentTime; this._n(440,'square',t,0.06,0.08); }
+    playConfirm() {
+        if(!this.ctx)return; const t=this.ctx.currentTime;
+        this._n(523,'square',t,0.08,0.1); this._n(659,'square',t+0.08,0.08,0.1); this._n(784,'square',t+0.16,0.12,0.1);
+    }
+    playStep() { if(!this.ctx)return; this._n(100+Math.random()*60,'triangle',this.ctx.currentTime,0.04,0.04); }
+    playItemGet() {
+        if(!this.ctx)return; const t=this.ctx.currentTime;
+        [523,659,784,1047].forEach((f,i)=>{
+            this._n(f,'square',t+i*0.1,0.15,0.1);
+            this._n(f*0.5,'triangle',t+i*0.1,0.15,0.06);
+        });
+    }
+    playHeart() {
+        if(!this.ctx)return; const t=this.ctx.currentTime;
+        this._n(659,'sine',t,0.3,0.08); this._n(784,'sine',t+0.15,0.3,0.08); this._n(1047,'sine',t+0.3,0.5,0.06);
+    }
+    playBGM(type) {
+        if(!this.ctx)return; this.stopBGM(); this.bgmPlaying=true;
+        const m={
+            explore:[[392,.25],[440,.25],[523,.25],[440,.25],[392,.25],[349,.25],[330,.25],[349,.25],[392,.25],[523,.25],[587,.25],[523,.25],[440,.25],[392,.25],[349,.5],[0,.25]],
+            ending:[[523,.4],[587,.4],[659,.4],[523,.4],[587,.4],[784,.4],[659,.8],[523,.4],[440,.4],[392,.4],[440,.4],[523,.4],[392,.4],[523,.8]],
+            title:[[523,.3],[0,.1],[659,.3],[0,.1],[784,.3],[0,.1],[659,.3],[0,.1],[523,.6],[0,.2],[440,.3],[0,.1],[523,.3],[0,.1],[659,.3],[0,.1],[523,.3],[0,.1],[440,.6],[0,.3]]
+        };
+        const mel=m[type]||m.explore;
+        const loop=()=>{
+            if(!this.bgmPlaying)return;
+            let t=this.ctx.currentTime+0.05;
+            mel.forEach(([f,d])=>{
+                if(f>0){this._n(f,'square',t,d*0.7,0.04,this.bgmGain);this._n(f*0.5,'triangle',t,d*0.8,0.03,this.bgmGain);}
+                t+=d;
             });
-        });
-
-        // Items (normal and large)
-        GAME_DATA.itemKeys.forEach(item => {
-            this.load.image(item, `assets/items/${item}.png`);
-            this.load.image(`${item}_large`, `assets/items/${item}_large.png`);
-        });
-
-        // Location backgrounds
-        GAME_DATA.locations.forEach(loc => {
-            this.load.image(loc.key, `assets/locations/${loc.key}.png`);
-        });
-        this.load.image('lake_picnic', 'assets/locations/lake_picnic.png');
+            const dur=mel.reduce((s,[,d])=>s+d,0);
+            this._bgmT=setTimeout(loop,dur*1000);
+        };
+        loop();
     }
+    stopBGM() { this.bgmPlaying=false; if(this._bgmT)clearTimeout(this._bgmT); }
+}
+const AUDIO = new AudioManager();
 
-    create() {
-        this.scene.start('TitleScene');
-    }
+// ============================================================
+// GAME STATE & LOCATION DATA
+// ============================================================
+const STATE = { selectedCharacter:null, giftCharacter:null, collectedItems:[], currentLocation:0 };
+
+const LOCATIONS = [
+    { key:'momos_aunty', name:'Momos Aunty', npcName:'Momos Aunty', npcX:78, npcY:108,
+      startX:160, startY:138, exitX:232, exitDir:'right', wMinY:95, wMaxY:150,
+      dialog:["Welcome beta! Fresh momos,\njust steamed for you!","Take this full plate -\nextra spicy with love!"],
+      item:'momos', itemName:'Plate of Momos' },
+    { key:'blr_brewing', name:'BLR Brewing Co', npcName:'Bartender', npcX:140, npcY:116,
+      startX:30, startY:138, exitX:232, exitDir:'right', wMinY:96, wMaxY:150,
+      dialog:["Welcome to BLR Brewing!\nCraft beer capital of Blr!","One chilled craft beer,\ncoming right up. Cheers!"],
+      item:'beer', itemName:'Craft Beer' },
+    { key:'asha_tiffin', name:'Asha Tiffins', npcName:'Asha Aunty', npcX:115, npcY:108,
+      startX:40, startY:138, exitX:232, exitDir:'right', wMinY:93, wMaxY:150,
+      dialog:["Vanakkam! Sit sit, best\ntiffin in all Bangalore!","Chilli paneer and noodles,\nfresh off the stove!"],
+      item:'chilli_paneer', itemName:'Chilli Paneer & Noodles' },
+    { key:'schezuan_dragon', name:'Schezuan Dragon', npcName:'Chef Wang', npcX:85, npcY:108,
+      startX:180, startY:138, exitX:8, exitDir:'left', wMinY:93, wMaxY:150,
+      dialog:["Welcome to Schezuan Dragon!\nBest Chinese in the city!","Our manchow soup is famous.\nHere, on the house!"],
+      item:'manchow_soup', itemName:'Manchow Soup' },
+    { key:'tea_stall', name:'Tea Stall', npcName:'Chai Bhaiya', npcX:95, npcY:106,
+      startX:180, startY:138, exitX:8, exitDir:'left', wMinY:93, wMaxY:150,
+      dialog:["Chai chai garam chai!\nBest cutting chai here!","Nothing like hot chai on\na Bangalore evening!"],
+      item:'tea', itemName:'Hot Chai' },
+    { key:'flower_shop', name:'Flower Shop', npcName:'Florist', npcX:85, npcY:106,
+      startX:160, startY:138, exitX:232, exitDir:'right', wMinY:93, wMaxY:150,
+      dialog:["Looking for flowers?\nWe have the best bouquets!","Roses, sunflowers, lilies...\nPerfect for someone special!"],
+      item:'flowers', itemName:'Flower Bouquet' }
+];
+
+// ============================================================
+// HELPER: Typewriter text with sound
+// ============================================================
+function typewrite(scene, textObj, str, cb, spd) {
+    spd=spd||28; let i=0; textObj.setText('');
+    return scene.time.addEvent({ delay:spd, repeat:str.length-1, callback:()=>{
+        i++; textObj.setText(str.substring(0,i));
+        if(i%2===0)AUDIO.playBeep();
+        if(i>=str.length && cb) cb();
+    }});
 }
 
-// ---- TITLE SCENE ----
-class TitleScene extends Phaser.Scene {
-    constructor() { super('TitleScene'); }
+// ============================================================
+// BOOT SCENE
+// ============================================================
+class BootScene extends Phaser.Scene {
+    constructor(){super('Boot');}
+    preload(){
+        const cx=120,cy=80;
+        this.add.rectangle(cx,cy-8,160,8,0x222233).setOrigin(0.5);
+        const bar=this.add.rectangle(cx-78,cy-8,0,6,0xff6b9d).setOrigin(0,0.5);
+        const txt=this.add.text(cx,cy+8,'Loading...',{fontFamily:'monospace',fontSize:'6px',color:'#888'}).setOrigin(0.5);
+        this.load.on('progress',v=>{bar.width=156*v;});
 
-    create() {
-        resetState();
-        this.cameras.main.setBackgroundColor('#0a0a0a');
+        ['kush','manna'].forEach(c=>['front','back','left','right'].forEach(d=>
+            this.load.image(c+'_'+d,'assets/characters/'+c+'_'+d+'.png')));
+        ['momos','beer','chilli_paneer','manchow_soup','tea','flowers'].forEach(i=>{
+            this.load.image(i,'assets/items/'+i+'.png');
+            this.load.image(i+'_large','assets/items/'+i+'_large.png');
+        });
+        LOCATIONS.forEach(l=>this.load.image('loc_'+l.key,'assets/locations/'+l.key+'.png'));
+        this.load.image('loc_lake','assets/locations/lake_picnic.png');
+        this.load.image('textbox','assets/ui/gba_textbox_frame_240x48_solid.png');
+        this.load.image('popup','assets/ui/gba_item_get_popup_80x32_frame_solid.png');
+        this.load.image('heart_y','assets/ui/heart_yellow_full.png');
+        this.load.image('heart_b','assets/ui/heart_blue_full.png');
+        this.load.image('heart_p','assets/ui/heart_purple_full.png');
+        this.load.image('logo','assets/logo/logo.png');
+    }
+    create(){ this.time.delayedCall(400,()=>this.scene.start('Title')); }
+}
+
+// ============================================================
+// TITLE SCENE
+// ============================================================
+class TitleScene extends Phaser.Scene {
+    constructor(){super('Title');}
+    create(){
+        AUDIO.init(); AUDIO.resume();
+        this.cameras.main.setBackgroundColor('#080810');
         this.cameras.main.fadeIn(500);
+
+        // Stars
+        for(let i=0;i<35;i++){
+            const s=this.add.rectangle(Phaser.Math.Between(0,240),Phaser.Math.Between(0,160),1,1,0xffffff)
+                .setAlpha(Phaser.Math.FloatBetween(0.05,0.3));
+            this.tweens.add({targets:s,alpha:0,duration:Phaser.Math.Between(600,2000),yoyo:true,repeat:-1,delay:Phaser.Math.Between(0,1500)});
+        }
 
         // Logo
-        const logo = this.add.image(120, 60, 'logo').setScale(0.95);
+        const logo=this.add.image(120,50,'logo').setScale(0.82);
+        this.tweens.add({targets:logo,y:53,duration:2000,ease:'Sine.easeInOut',yoyo:true,repeat:-1});
 
-        // Subtle float animation on logo
-        this.tweens.add({
-            targets: logo, y: 65, duration: 1500,
-            yoyo: true, repeat: -1, ease: 'Sine.easeInOut'
+        // Decorative hearts
+        const hc=[0xffdd44,0x44ddff,0xdd44ff];
+        [-18,0,18].forEach((ox,i)=>{
+            const h=this.add.rectangle(120+ox,82,5,5,hc[i]).setScale(0);
+            this.tweens.add({targets:h,scaleX:1,scaleY:1,duration:400,delay:800+i*200,ease:'Back.easeOut'});
+            this.tweens.add({targets:h,y:80,duration:1200,yoyo:true,repeat:-1,delay:i*250,ease:'Sine.easeInOut'});
         });
 
-        // Blinking "TAP TO START" text
-        const startText = this.add.text(120, 120, 'TAP TO START', {
-            fontSize: '8px', fontFamily: 'monospace', color: '#ffffff',
-            align: 'center'
-        }).setOrigin(0.5);
+        // Tap to start
+        const st=this.add.text(120,120,'TAP TO START',{fontFamily:'monospace',fontSize:'8px',color:'#fff'}).setOrigin(0.5).setAlpha(0);
+        this.tweens.add({targets:st,alpha:1,duration:600,delay:1200});
+        this.tweens.add({targets:st,alpha:0.3,duration:700,yoyo:true,repeat:-1,delay:1800});
 
-        this.tweens.add({
-            targets: startText, alpha: 0, duration: 600,
-            yoyo: true, repeat: -1, ease: 'Sine.easeInOut'
-        });
+        this.add.text(120,148,'Arrows + Space  |  Tap to play',{fontFamily:'monospace',fontSize:'4px',color:'#444'}).setOrigin(0.5);
 
-        // Input
-        this.input.once('pointerdown', () => this.startGame());
-        this.input.keyboard.once('keydown-ENTER', () => this.startGame());
-        this.input.keyboard.once('keydown-SPACE', () => this.startGame());
-    }
-
-    startGame() {
-        this.cameras.main.fadeOut(400, 0, 0, 0);
-        this.cameras.main.once('camerafadeoutcomplete', () => {
-            this.scene.start('SelectScene');
-        });
+        let go=false;
+        const start=()=>{ if(go)return; go=true; AUDIO.init(); AUDIO.resume(); AUDIO.playConfirm();
+            this.cameras.main.fadeOut(400); this.time.delayedCall(400,()=>this.scene.start('Select')); };
+        this.input.on('pointerdown',start);
+        this.input.keyboard.on('keydown-SPACE',start);
+        this.input.keyboard.on('keydown-ENTER',start);
+        AUDIO.playBGM('title');
     }
 }
 
-// ---- CHARACTER SELECT SCENE ----
+// ============================================================
+// SELECT SCENE
+// ============================================================
 class SelectScene extends Phaser.Scene {
-    constructor() { super('SelectScene'); }
-
-    create() {
-        this.cameras.main.setBackgroundColor('#1a1a2e');
+    constructor(){super('Select');}
+    create(){
+        this.cameras.main.setBackgroundColor('#141428');
         this.cameras.main.fadeIn(400);
 
-        // Header
-        this.add.text(120, 18, 'Choose your character', {
-            fontSize: '8px', fontFamily: 'monospace', color: '#ffffff',
-            align: 'center'
-        }).setOrigin(0.5);
+        this.add.text(120,20,'Choose your character',{fontFamily:'monospace',fontSize:'8px',color:'#fff'}).setOrigin(0.5);
 
-        // Character display areas
-        const leftX = 70, rightX = 170, charY = 85;
+        const lx=70,rx=170,cy=72;
+        const k=this.add.image(lx,cy,'kush_front').setScale(2);
+        const m=this.add.image(rx,cy,'manna_front').setScale(2);
+        const kn=this.add.text(lx,cy+48,'KUSH',{fontFamily:'monospace',fontSize:'7px',color:'#6eb5ff'}).setOrigin(0.5);
+        const mn=this.add.text(rx,cy+48,'MANNA',{fontFamily:'monospace',fontSize:'7px',color:'#ffb5d5'}).setOrigin(0.5);
 
-        // Kush
-        const kushSprite = this.add.image(leftX, charY, 'kush_front');
-        const kushName = this.add.text(leftX, charY + 30, 'KUSH', {
-            fontSize: '7px', fontFamily: 'monospace', color: '#6cb4ee',
-            align: 'center'
-        }).setOrigin(0.5);
+        const arrow=this.add.text(lx,cy-43,'\u25BC',{fontFamily:'monospace',fontSize:'8px',color:'#ffdd44'}).setOrigin(0.5);
+        this.tweens.add({targets:arrow,y:cy-38,duration:400,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
 
-        // Manna
-        const mannaSprite = this.add.image(rightX, charY, 'manna_front');
-        const mannaName = this.add.text(rightX, charY + 30, 'MANNA', {
-            fontSize: '7px', fontFamily: 'monospace', color: '#f0a0b0',
-            align: 'center'
-        }).setOrigin(0.5);
+        let sel=0, done=false;
+        const upd=()=>{ arrow.x=sel===0?lx:rx; k.setAlpha(sel===0?1:0.35); m.setAlpha(sel===1?1:0.35);
+            kn.setAlpha(sel===0?1:0.35); mn.setAlpha(sel===1?1:0.35); };
+        upd();
 
-        // Selection arrow
-        const arrow = this.add.text(leftX, charY - 35, '\u25BC', {
-            fontSize: '8px', fontFamily: 'monospace', color: '#ffdd44'
-        }).setOrigin(0.5);
+        this.add.text(120,140,'Tap character twice to confirm',{fontFamily:'monospace',fontSize:'5px',color:'#555'}).setOrigin(0.5);
 
-        this.tweens.add({
-            targets: arrow, y: charY - 30, duration: 400,
-            yoyo: true, repeat: -1, ease: 'Sine.easeInOut'
-        });
-
-        let selected = 0; // 0=kush, 1=manna
-
-        const updateArrow = () => {
-            arrow.x = selected === 0 ? leftX : rightX;
-            kushSprite.setAlpha(selected === 0 ? 1 : 0.5);
-            mannaSprite.setAlpha(selected === 1 ? 1 : 0.5);
+        const confirm=()=>{
+            if(done)return; done=true; AUDIO.playConfirm();
+            STATE.selectedCharacter=sel===0?'kush':'manna';
+            STATE.giftCharacter=sel===0?'manna':'kush';
+            STATE.collectedItems=[]; STATE.currentLocation=0;
+            this.cameras.main.flash(200,255,255,255);
+            this.cameras.main.fadeOut(400);
+            this.time.delayedCall(500,()=>{AUDIO.stopBGM();this.scene.start('Location');});
         };
-        updateArrow();
 
-        // Keyboard selection
-        this.input.keyboard.on('keydown-LEFT', () => { selected = 0; updateArrow(); });
-        this.input.keyboard.on('keydown-RIGHT', () => { selected = 1; updateArrow(); });
-        this.input.keyboard.on('keydown-ENTER', () => this.selectChar(selected === 0 ? 'kush' : 'manna'));
-        this.input.keyboard.on('keydown-SPACE', () => this.selectChar(selected === 0 ? 'kush' : 'manna'));
-
-        // Touch/click selection areas
-        const kushZone = this.add.zone(leftX, charY, 80, 100).setInteractive();
-        kushZone.on('pointerdown', () => { selected = 0; updateArrow(); });
-        kushZone.on('pointerup', () => { if (selected === 0) this.selectChar('kush'); });
-
-        const mannaZone = this.add.zone(rightX, charY, 80, 100).setInteractive();
-        mannaZone.on('pointerdown', () => { selected = 1; updateArrow(); });
-        mannaZone.on('pointerup', () => { if (selected === 1) this.selectChar('manna'); });
-
-        // Instruction
-        this.add.text(120, 148, 'Tap a character to select', {
-            fontSize: '6px', fontFamily: 'monospace', color: '#888888'
-        }).setOrigin(0.5);
-    }
-
-    selectChar(char) {
-        if (this._selected) return;
-        this._selected = true;
-
-        STATE.selectedCharacter = char;
-        STATE.giftCharacter = char === 'kush' ? 'manna' : 'kush';
-
-        // Flash effect
-        this.cameras.main.flash(200, 255, 255, 255);
-        this.time.delayedCall(400, () => {
-            this.cameras.main.fadeOut(400, 0, 0, 0);
-            this.cameras.main.once('camerafadeoutcomplete', () => {
-                STATE.currentLocation = 0;
-                this.scene.start('LocationScene');
-            });
+        this.input.keyboard.on('keydown-LEFT',()=>{if(!done){sel=0;upd();AUDIO.playSelect();}});
+        this.input.keyboard.on('keydown-RIGHT',()=>{if(!done){sel=1;upd();AUDIO.playSelect();}});
+        this.input.keyboard.on('keydown-SPACE',confirm);
+        this.input.keyboard.on('keydown-ENTER',confirm);
+        this.input.on('pointerdown',(p)=>{if(done)return;
+            if(p.x<120){if(sel===0)confirm();else{sel=0;upd();AUDIO.playSelect();}}
+            else{if(sel===1)confirm();else{sel=1;upd();AUDIO.playSelect();}}
         });
     }
 }
 
-// ---- LOCATION SCENE (Reusable for all 6 destinations) ----
+// ============================================================
+// LOCATION SCENE - Actual gameplay with movement & NPC talk
+// ============================================================
 class LocationScene extends Phaser.Scene {
-    constructor() { super('LocationScene'); }
+    constructor(){super('Location');}
+    create(){
+        const L=LOCATIONS[STATE.currentLocation];
+        this.L=L; this.talking=false; this.gotItem=false; this.canLeave=false;
+        this.npcTalked=false; this.stepT=0; this._exit=false;
 
-    create() {
-        const locData = GAME_DATA.locations[STATE.currentLocation];
         this.cameras.main.fadeIn(500);
-
         // Background
-        const bg = this.add.image(120, 80, locData.key);
+        this.add.image(120,80,'loc_'+L.key);
 
-        // Player character at bottom center
-        const playerSprite = this.add.image(120, 130, `${STATE.selectedCharacter}_front`);
-        playerSprite.setAlpha(0);
+        // NPC marker - floating ! above interaction point
+        this.npcMark=this.add.text(L.npcX,L.npcY-18,'!',{
+            fontFamily:'monospace',fontSize:'9px',color:'#ffdd44',
+            stroke:'#000',strokeThickness:3,fontStyle:'bold'
+        }).setOrigin(0.5).setDepth(8);
+        this.tweens.add({targets:this.npcMark,y:L.npcY-22,duration:500,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
 
-        // Walk-in animation
-        playerSprite.y = 165;
-        this.tweens.add({
-            targets: playerSprite, y: 128, alpha: 1, duration: 600,
-            ease: 'Power2', onComplete: () => this.showDialog(locData)
+        // Player sprite
+        const pc=STATE.selectedCharacter;
+        this.player=this.add.image(L.startX,L.startY,pc+'_front').setDepth(10);
+        this.targetX=L.startX; this.targetY=L.startY;
+
+        // HUD
+        this.drawHUD();
+
+        // Location name flash
+        const nm=this.add.text(120,14,L.name,{fontFamily:'monospace',fontSize:'7px',color:'#fff',
+            stroke:'#000',strokeThickness:2}).setOrigin(0.5).setDepth(20).setAlpha(0);
+        this.tweens.add({targets:nm,alpha:1,duration:300,hold:1800,yoyo:true});
+
+        // Exit arrow (hidden)
+        this.exitArrow=this.add.text(L.exitDir==='right'?233:7,120,L.exitDir==='right'?'\u25B6':'\u25C0',{
+            fontFamily:'monospace',fontSize:'10px',color:'#44ff88',stroke:'#000',strokeThickness:2
+        }).setOrigin(0.5).setDepth(8).setVisible(false);
+        this.tweens.add({targets:this.exitArrow,alpha:0.4,duration:500,yoyo:true,repeat:-1});
+
+        // Input
+        this.cursors=this.input.keyboard.createCursorKeys();
+        this.spaceKey=this.input.keyboard.addKey('SPACE');
+        this.enterKey=this.input.keyboard.addKey('ENTER');
+
+        this.input.on('pointerdown',(p)=>{
+            if(this.talking){this.advanceDialog();return;}
+            // Tap to move
+            const ty=Phaser.Math.Clamp(p.y,L.wMinY,L.wMaxY);
+            const tx=Phaser.Math.Clamp(p.x,12,228);
+            this.targetX=tx; this.targetY=ty;
+        });
+
+        AUDIO.playBGM('explore');
+    }
+
+    drawHUD(){
+        this.add.rectangle(120,8,240,16,0x000000,0.65).setDepth(15);
+        const n=STATE.collectedItems.length;
+        const sx=120-(n*14)/2+7;
+        STATE.collectedItems.forEach((k,i)=>{
+            this.add.image(sx+i*14,8,k).setDepth(16).setScale(0.35);
         });
     }
 
-    showDialog(locData) {
-        // Darken background slightly
-        const overlay = this.add.rectangle(120, 80, 240, 160, 0x000000, 0.3).setDepth(5);
+    update(time,dt){
+        if(this.talking||this._exit)return;
+        const L=this.L, pc=STATE.selectedCharacter;
+        let dx=0,dy=0,spd=1.2;
 
-        // Text box frame at bottom
-        const textbox = this.add.image(120, 138, 'textbox').setDepth(10);
-        textbox.setDisplaySize(240, 48);
+        // Keyboard
+        if(this.cursors.left.isDown) dx=-spd;
+        else if(this.cursors.right.isDown) dx=spd;
+        if(this.cursors.up.isDown) dy=-spd;
+        else if(this.cursors.down.isDown) dy=spd;
 
-        // NPC name
-        this.add.text(18, 118, locData.name, {
-            fontSize: '6px', fontFamily: 'monospace', color: '#ffdd44',
-            fontStyle: 'bold'
-        }).setDepth(11);
+        // Tap target
+        if(dx===0&&dy===0){
+            const tdx=this.targetX-this.player.x, tdy=this.targetY-this.player.y;
+            const d=Math.sqrt(tdx*tdx+tdy*tdy);
+            if(d>2){dx=(tdx/d)*spd;dy=(tdy/d)*spd;}
+        } else {
+            this.targetX=this.player.x; this.targetY=this.player.y;
+        }
 
-        // Typewriter text
-        const fullText = locData.dialog;
-        const textObj = this.add.text(18, 129, '', {
-            fontSize: '7px', fontFamily: 'monospace', color: '#ffffff',
-            wordWrap: { width: 200 }, lineSpacing: 2
-        }).setDepth(11);
+        if(dx!==0||dy!==0){
+            this.player.x=Phaser.Math.Clamp(this.player.x+dx,12,228);
+            this.player.y=Phaser.Math.Clamp(this.player.y+dy,L.wMinY,L.wMaxY);
+            // Direction sprite
+            if(Math.abs(dx)>Math.abs(dy)) this.player.setTexture(pc+(dx<0?'_left':'_right'));
+            else this.player.setTexture(pc+(dy<0?'_back':'_front'));
+            // Bob
+            this.player.y+=Math.sin(time/80)*0.4;
+            this.stepT+=dt;
+            if(this.stepT>220){this.stepT=0;AUDIO.playStep();}
+        }
 
-        let charIndex = 0;
-        const typeTimer = this.time.addEvent({
-            delay: 30,
-            repeat: fullText.length - 1,
-            callback: () => {
-                charIndex++;
-                textObj.setText(fullText.substring(0, charIndex));
+        // Depth sort: player appears in front if lower on screen
+        this.player.setDepth(10 + this.player.y * 0.01);
+
+        // NPC proximity check
+        if(!this.npcTalked){
+            const nd=Phaser.Math.Distance.Between(this.player.x,this.player.y,L.npcX,L.npcY);
+            if(nd<26){
+                if(!this.promptTxt){
+                    this.promptTxt=this.add.text(L.npcX,L.npcY-30,'[SPACE] Talk',{
+                        fontFamily:'monospace',fontSize:'5px',color:'#ffdd44',stroke:'#000',strokeThickness:1
+                    }).setOrigin(0.5).setDepth(20);
+                }
+                if(Phaser.Input.Keyboard.JustDown(this.spaceKey)||Phaser.Input.Keyboard.JustDown(this.enterKey)){
+                    this.beginDialog();
+                }
+                // Auto-trigger on tap near NPC
+                const tdist=Phaser.Math.Distance.Between(this.targetX,this.targetY,L.npcX,L.npcY);
+                if(tdist<26 && nd<20) this.beginDialog();
+            } else if(this.promptTxt){
+                this.promptTxt.destroy();this.promptTxt=null;
             }
-        });
+        }
 
-        // "Tap to continue" indicator
-        const tapIndicator = this.add.text(220, 153, '\u25BC', {
-            fontSize: '6px', fontFamily: 'monospace', color: '#ffffff'
-        }).setOrigin(0.5).setDepth(11).setAlpha(0);
+        // Exit check
+        if(this.canLeave){
+            const ex=L.exitDir==='right'?225:15;
+            if(Math.abs(this.player.x-ex)<15) this.doExit();
+        }
+    }
 
-        this.tweens.add({
-            targets: tapIndicator, alpha: 1, duration: 400,
-            yoyo: true, repeat: -1, delay: fullText.length * 30 + 200
-        });
+    beginDialog(){
+        if(this.talking||this.npcTalked)return;
+        this.npcTalked=true; this.talking=true;
+        if(this.promptTxt){this.promptTxt.destroy();this.promptTxt=null;}
+        this.npcMark.setVisible(false);
+        // Face NPC
+        const pc=STATE.selectedCharacter,L=this.L;
+        this.player.setTexture(pc+(L.npcX<this.player.x?'_left':'_right'));
+        this.dlgIdx=0; this.dlgTexts=L.dialog;
+        this.openDlg();
+    }
 
-        // Wait for tap to dismiss dialog
-        const advanceDialog = () => {
-            if (charIndex < fullText.length) {
-                // Skip typewriter
-                typeTimer.remove();
-                charIndex = fullText.length;
-                textObj.setText(fullText);
-                return;
-            }
-            this.input.off('pointerdown', advanceDialog);
-            this.input.keyboard.off('keydown-ENTER', advanceDialog);
-            this.input.keyboard.off('keydown-SPACE', advanceDialog);
-            
-            // Clean up dialog
-            textbox.destroy();
-            textObj.destroy();
-            tapIndicator.destroy();
-            overlay.destroy();
+    openDlg(){
+        const L=this.L;
+        this.dlgBg=this.add.rectangle(120,139,236,42,0x0c0c20,0.92).setDepth(25).setStrokeStyle(1,0x4466aa);
+        this.dlgNm=this.add.text(8,120,L.npcName,{fontFamily:'monospace',fontSize:'6px',color:'#ffdd44',stroke:'#000',strokeThickness:1}).setDepth(26);
+        this.dlgTx=this.add.text(10,128,'',{fontFamily:'monospace',fontSize:'7px',color:'#fff',wordWrap:{width:205},lineSpacing:2}).setDepth(26);
+        this.dlgAr=this.add.text(228,154,'\u25BC',{fontFamily:'monospace',fontSize:'5px',color:'#fff'}).setOrigin(0.5).setDepth(26).setAlpha(0);
+        this.tweens.add({targets:this.dlgAr,alpha:0.7,duration:400,yoyo:true,repeat:-1});
+        this.twDone=false;
+        this.showDlgLine();
+    }
 
-            // Show item get popup
-            this.showItemPopup(locData);
+    showDlgLine(){
+        this.twDone=false; this.dlgAr.setAlpha(0);
+        typewrite(this,this.dlgTx,this.dlgTexts[this.dlgIdx],()=>{this.twDone=true;this.dlgAr.setAlpha(0.7);},28);
+    }
+
+    advanceDialog(){
+        if(!this.talking)return;
+        if(!this.twDone){this.dlgTx.setText(this.dlgTexts[this.dlgIdx]);this.twDone=true;this.dlgAr.setAlpha(0.7);return;}
+        AUDIO.playSelect();
+        this.dlgIdx++;
+        if(this.dlgIdx>=this.dlgTexts.length){this.closeDlg();this.showItemPopup();}
+        else this.showDlgLine();
+    }
+
+    closeDlg(){
+        [this.dlgBg,this.dlgNm,this.dlgTx,this.dlgAr].forEach(o=>{if(o)o.destroy();});
+        this.talking=false;
+    }
+
+    showItemPopup(){
+        this.talking=true; // block input
+        const L=this.L;
+        AUDIO.playItemGet();
+        this.cameras.main.shake(200,0.004);
+
+        const ov=this.add.rectangle(120,80,240,160,0x000000,0.45).setDepth(28);
+        const bg=this.add.rectangle(120,68,82,52,0x0c0c22,0.95).setDepth(29).setStrokeStyle(2,0x5577cc).setScale(0);
+        const img=this.add.image(120,62,L.item+'_large').setDepth(30).setScale(0);
+        const txt=this.add.text(120,98,'Got '+L.itemName+'!',{fontFamily:'monospace',fontSize:'7px',color:'#ffdd44',stroke:'#000',strokeThickness:2}).setOrigin(0.5).setDepth(30).setAlpha(0);
+
+        this.tweens.add({targets:bg,scaleX:1,scaleY:1,duration:300,ease:'Back.easeOut'});
+        this.tweens.add({targets:img,scaleX:1.5,scaleY:1.5,duration:400,ease:'Back.easeOut',delay:100});
+        this.tweens.add({targets:txt,alpha:1,duration:300,delay:300});
+
+        // Sparkles
+        for(let i=0;i<10;i++){
+            const a=(i/10)*Math.PI*2;
+            const sp=this.add.rectangle(120,62,2,2,0xffdd44).setDepth(31).setAlpha(0);
+            this.tweens.add({targets:sp,x:120+Math.cos(a)*28,y:62+Math.sin(a)*22,alpha:{from:1,to:0},
+                scaleX:{from:1.5,to:0},scaleY:{from:1.5,to:0},duration:500,delay:250+i*40,ease:'Cubic.easeOut'});
+        }
+
+        STATE.collectedItems.push(L.item);
+        // Update HUD icon
+        const n=STATE.collectedItems.length;
+        const ix=120-(n*14)/2+7+(n-1)*14;
+        const ni=this.add.image(ix,8,L.item).setDepth(16).setScale(0);
+        this.tweens.add({targets:ni,scaleX:0.35,scaleY:0.35,duration:300,ease:'Back.easeOut',delay:500});
+
+        // Dismiss on tap/key or after 2.5s
+        const dismiss=()=>{
+            this.input.off('pointerdown',dismiss);
+            this.input.keyboard.off('keydown-SPACE',dismiss);
+            this.tweens.add({targets:[ov,bg,img,txt],alpha:0,duration:300,onComplete:()=>{
+                ov.destroy();bg.destroy();img.destroy();txt.destroy();
+                this.gotItem=true;this.talking=false;this.enableExit();
+            }});
         };
-
-        this.time.delayedCall(300, () => {
-            this.input.on('pointerdown', advanceDialog);
-            this.input.keyboard.on('keydown-ENTER', advanceDialog);
-            this.input.keyboard.on('keydown-SPACE', advanceDialog);
+        this.time.delayedCall(1500,()=>{
+            this.input.once('pointerdown',dismiss);
+            this.input.keyboard.once('keydown-SPACE',dismiss);
+            this.time.delayedCall(1500,dismiss); // auto-dismiss after 3s total
         });
     }
 
-    showItemPopup(locData) {
-        // Collect the item
-        STATE.collectedItems.push(locData.itemKey);
-
-        // Dim background
-        const overlay = this.add.rectangle(120, 80, 240, 160, 0x000000, 0.5).setDepth(15);
-
-        // Popup frame - centered
-        const popup = this.add.image(120, 70, 'popup_frame').setDepth(20);
-        popup.setScale(0);
-
-        // Item icon inside popup
-        const itemIcon = this.add.image(120, 67, `${locData.itemKey}_large`).setDepth(21);
-        itemIcon.setScale(0);
-
-        // "Got [ITEM]!" text below popup
-        const gotText = this.add.text(120, 100, `Got ${locData.itemName}!`, {
-            fontSize: '7px', fontFamily: 'monospace', color: '#ffdd44',
-            align: 'center', stroke: '#000000', strokeThickness: 2
-        }).setOrigin(0.5).setDepth(21).setAlpha(0);
-
-        // Pop-in animation
-        this.tweens.add({
-            targets: popup, scaleX: 1, scaleY: 1, duration: 300,
-            ease: 'Back.easeOut'
-        });
-        this.tweens.add({
-            targets: itemIcon, scaleX: 1, scaleY: 1, duration: 400,
-            ease: 'Back.easeOut', delay: 100
-        });
-        this.tweens.add({
-            targets: gotText, alpha: 1, duration: 300, delay: 300
-        });
-
-        // Camera shake for juice
-        this.cameras.main.shake(200, 0.005, false);
-
-        // Show inventory HUD
-        this.time.delayedCall(400, () => this.showInventoryHUD());
-
-        // Tap to continue
-        const dismiss = () => {
-            this.input.off('pointerdown', dismiss);
-            this.input.keyboard.off('keydown-ENTER', dismiss);
-            this.input.keyboard.off('keydown-SPACE', dismiss);
-            this.goToNext();
-        };
-
-        this.time.delayedCall(600, () => {
-            this.input.on('pointerdown', dismiss);
-            this.input.keyboard.on('keydown-ENTER', dismiss);
-            this.input.keyboard.on('keydown-SPACE', dismiss);
-        });
+    enableExit(){
+        this.canLeave=true;
+        this.exitArrow.setVisible(true);
+        this.tweens.add({targets:this.exitArrow,alpha:1,duration:400});
+        const L=this.L;
+        const hint=this.add.text(120,L.wMinY-6,
+            (L.exitDir==='right'?'Walk right \u25B6':'\u25C0 Walk left')+' to continue',
+            {fontFamily:'monospace',fontSize:'5px',color:'#44ff88',stroke:'#000',strokeThickness:1}
+        ).setOrigin(0.5).setDepth(20);
+        this.tweens.add({targets:hint,alpha:0,duration:800,delay:3000});
+        // Auto-set target toward exit for mobile
+        if(L.exitDir==='right') this.targetX=230;
+        else this.targetX=10;
     }
 
-    showInventoryHUD() {
-        // Small inventory bar at top
-        const hudBg = this.add.rectangle(120, 8, 240, 16, 0x000000, 0.7).setDepth(25);
-        
-        const startX = 120 - (STATE.collectedItems.length * 14) / 2 + 7;
-        STATE.collectedItems.forEach((itemKey, i) => {
-            const icon = this.add.image(startX + i * 14, 8, itemKey).setDepth(26);
-            icon.setDisplaySize(12, 12);
-            
-            // Bounce in animation for the newest item
-            if (i === STATE.collectedItems.length - 1) {
-                icon.setScale(0);
-                this.tweens.add({
-                    targets: icon, scaleX: 1, scaleY: 1, duration: 300,
-                    ease: 'Back.easeOut', delay: 100,
-                    onUpdate: () => { icon.setDisplaySize(12, 12); }
-                });
-                // Actually let me fix this - set display size after tween
-                icon.setDisplaySize(0, 0);
-                this.tweens.add({
-                    targets: icon, displayWidth: 12, displayHeight: 12,
-                    duration: 300, ease: 'Back.easeOut', delay: 100
-                });
-            }
-        });
-    }
-
-    goToNext() {
-        STATE.currentLocation++;
-        this.cameras.main.fadeOut(500, 0, 0, 0);
-        this.cameras.main.once('camerafadeoutcomplete', () => {
-            if (STATE.currentLocation < GAME_DATA.locations.length) {
-                this.scene.restart();
-            } else {
-                this.scene.start('EndingScene');
-            }
+    doExit(){
+        if(this._exit)return;this._exit=true;
+        AUDIO.stopBGM();
+        this.cameras.main.fadeOut(500);
+        this.time.delayedCall(500,()=>{
+            STATE.currentLocation++;
+            if(STATE.currentLocation>=LOCATIONS.length)this.scene.start('Ending');
+            else this.scene.start('Location');
         });
     }
 }
 
-// ---- ENDING SCENE (The emotional climax) ----
+// ============================================================
+// ENDING SCENE - Gift giving + hearts + credits
+// ============================================================
 class EndingScene extends Phaser.Scene {
-    constructor() { super('EndingScene'); }
-
-    create() {
-        this.cameras.main.setBackgroundColor('#000000');
+    constructor(){super('Ending');}
+    create(){
         this.cameras.main.fadeIn(800);
+        this.add.image(120,80,'loc_lake');
 
-        // Lake picnic background
-        this.add.image(120, 80, 'lake_picnic');
+        const gc=STATE.giftCharacter, pc=STATE.selectedCharacter;
+        const gChar=this.add.image(145,108,gc+'_front').setDepth(10);
+        const pChar=this.add.image(-10,118,pc+'_right').setDepth(10);
 
-        // Gift character already at the picnic spot
-        const giftChar = this.add.image(145, 105, `${STATE.giftCharacter}_front`);
+        AUDIO.playBGM('ending');
 
-        // Inventory HUD at top
-        this.showInventoryHUD();
-
-        // Player walks in from left
-        const player = this.add.image(-20, 115, `${STATE.selectedCharacter}_right`);
-
-        this.tweens.add({
-            targets: player, x: 105, duration: 2000,
-            ease: 'Power1',
-            onComplete: () => {
-                // Player arrived - face the gift character
-                player.setTexture(`${STATE.selectedCharacter}_front`);
-                this.time.delayedCall(500, () => this.startDialogSequence(player, giftChar));
-            }
-        });
+        // Player walks in
+        this.tweens.add({targets:pChar,x:105,duration:2000,ease:'Power2',
+            onUpdate:()=>{pChar.y=118+Math.sin(Date.now()/80)*0.4;},
+            onComplete:()=>{pChar.setTexture(pc+'_right');
+                this.time.delayedCall(400,()=>this.dialog(pChar,gChar));}});
     }
 
-    showInventoryHUD() {
-        const hudBg = this.add.rectangle(120, 8, 240, 16, 0x000000, 0.7).setDepth(25);
-        const startX = 120 - (STATE.collectedItems.length * 14) / 2 + 7;
-        STATE.collectedItems.forEach((itemKey, i) => {
-            const icon = this.add.image(startX + i * 14, 8, itemKey).setDepth(26);
-            icon.setDisplaySize(12, 12);
-        });
-    }
-
-    startDialogSequence(player, giftChar) {
-        // Dialog 1: Player speaks
-        this.showTextbox(
-            STATE.selectedCharacter === 'kush' ? 'Kush' : 'Manna',
-            'I brought something\nspecial for you...',
-            '#6cb4ee',
-            () => {
-                // Dialog 2: Gift character responds
-                this.showTextbox(
-                    STATE.giftCharacter === 'kush' ? 'Kush' : 'Manna',
-                    'What is it?!',
-                    STATE.giftCharacter === 'manna' ? '#f0a0b0' : '#6cb4ee',
-                    () => {
-                        this.giftGivingSequence(player, giftChar);
-                    }
-                );
-            }
-        );
-    }
-
-    showTextbox(speaker, text, nameColor, onDone) {
-        const textbox = this.add.image(120, 138, 'textbox').setDepth(30);
-        textbox.setDisplaySize(240, 48);
-
-        const nameText = this.add.text(18, 118, speaker, {
-            fontSize: '6px', fontFamily: 'monospace', color: nameColor,
-            fontStyle: 'bold'
-        }).setDepth(31);
-
-        const textObj = this.add.text(18, 129, '', {
-            fontSize: '7px', fontFamily: 'monospace', color: '#ffffff',
-            wordWrap: { width: 200 }, lineSpacing: 2
-        }).setDepth(31);
-
-        let charIndex = 0;
-        const typeTimer = this.time.addEvent({
-            delay: 35,
-            repeat: text.length - 1,
-            callback: () => {
-                charIndex++;
-                textObj.setText(text.substring(0, charIndex));
-            }
-        });
-
-        const tapIndicator = this.add.text(220, 153, '\u25BC', {
-            fontSize: '6px', fontFamily: 'monospace', color: '#ffffff'
-        }).setOrigin(0.5).setDepth(31).setAlpha(0);
-
-        this.tweens.add({
-            targets: tapIndicator, alpha: 1, duration: 400,
-            yoyo: true, repeat: -1, delay: text.length * 35 + 300
-        });
-
-        const advance = () => {
-            if (charIndex < text.length) {
-                typeTimer.remove();
-                charIndex = text.length;
-                textObj.setText(text);
-                return;
-            }
-            this.input.off('pointerdown', advance);
-            this.input.keyboard.off('keydown-ENTER', advance);
-            this.input.keyboard.off('keydown-SPACE', advance);
-            textbox.destroy(); nameText.destroy(); textObj.destroy(); tapIndicator.destroy();
-            onDone();
+    dialog(pChar,gChar){
+        const pc=STATE.selectedCharacter,gc=STATE.giftCharacter;
+        const pn=pc==='kush'?'Kush':'Manna', gn=gc==='kush'?'Kush':'Manna';
+        const seq=[{s:pn,t:"I brought something\nspecial for you..."},{s:gn,t:"What is it?!"}];
+        let i=0;
+        const next=()=>{
+            if(i>=seq.length){this.closeDlg();this.giveGifts(pChar,gChar);return;}
+            this.showDlg(seq[i].s,seq[i].t,()=>{i++;this.time.delayedCall(200,next);});
         };
+        next();
+    }
 
-        this.time.delayedCall(300, () => {
-            this.input.on('pointerdown', advance);
-            this.input.keyboard.on('keydown-ENTER', advance);
-            this.input.keyboard.on('keydown-SPACE', advance);
+    showDlg(speaker,text,cb){
+        this.closeDlg();
+        this._db=this.add.rectangle(120,139,236,42,0x0c0c20,0.92).setDepth(25).setStrokeStyle(1,0x4466aa);
+        this._dn=this.add.text(8,120,speaker,{fontFamily:'monospace',fontSize:'6px',color:'#ffdd44',stroke:'#000',strokeThickness:1}).setDepth(26);
+        this._dt=this.add.text(10,128,'',{fontFamily:'monospace',fontSize:'7px',color:'#fff',wordWrap:{width:205},lineSpacing:2}).setDepth(26);
+        this._da=this.add.text(228,154,'\u25BC',{fontFamily:'monospace',fontSize:'5px',color:'#fff'}).setOrigin(0.5).setDepth(26).setAlpha(0);
+
+        let done=false;
+        typewrite(this,this._dt,text,()=>{done=true;
+            this.tweens.add({targets:this._da,alpha:0.7,duration:400,yoyo:true,repeat:-1});},35);
+
+        const adv=()=>{
+            if(!done){this._dt.setText(text);done=true;this._da.setAlpha(0.7);return;}
+            this.input.off('pointerdown',adv);
+            this.input.keyboard.off('keydown-SPACE',adv);
+            this.input.keyboard.off('keydown-ENTER',adv);
+            AUDIO.playSelect(); cb();
+        };
+        this.input.on('pointerdown',adv);
+        this.input.keyboard.on('keydown-SPACE',adv);
+        this.input.keyboard.on('keydown-ENTER',adv);
+    }
+
+    closeDlg(){[this._db,this._dn,this._dt,this._da].forEach(o=>{if(o){o.destroy();}});this._db=this._dn=this._dt=this._da=null;}
+
+    giveGifts(pChar,gChar){
+        const items=STATE.collectedItems.slice();
+        let i=0;
+        const give=()=>{
+            if(i>=items.length){this.time.delayedCall(500,()=>this.showHearts(pChar,gChar));return;}
+            const it=items[i];
+            const sp=this.add.image(pChar.x,pChar.y-18,it+'_large').setDepth(15).setScale(0);
+            AUDIO.playSelect();
+            this.tweens.add({targets:sp,scaleX:1,scaleY:1,duration:200,ease:'Back.easeOut',onComplete:()=>{
+                this.tweens.add({targets:sp,x:gChar.x,y:gChar.y-12,duration:600,ease:'Cubic.easeInOut',onComplete:()=>{
+                    this.tweens.add({targets:sp,alpha:0,scaleX:0.3,scaleY:0.3,duration:200,onComplete:()=>{
+                        sp.destroy();i++;this.time.delayedCall(350,give);
+                    }});
+                }});
+            }});
+        };
+        give();
+    }
+
+    showHearts(pChar,gChar){
+        const cx=125,cy=52;
+        [{k:'heart_y',x:cx-20,d:0},{k:'heart_b',x:cx,d:600},{k:'heart_p',x:cx+20,d:1200}].forEach(h=>{
+            const s=this.add.image(h.x,cy,h.k).setDepth(20).setScale(0).setAlpha(0);
+            this.tweens.add({targets:s,scaleX:1.4,scaleY:1.4,alpha:1,duration:500,delay:h.d,ease:'Back.easeOut',
+                onStart:()=>AUDIO.playHeart()});
+            this.tweens.add({targets:s,scaleX:1.2,scaleY:1.2,duration:600,yoyo:true,repeat:-1,delay:h.d+500,ease:'Sine.easeInOut'});
+            this.tweens.add({targets:s,y:cy-2,duration:1200,yoyo:true,repeat:-1,delay:h.d+200,ease:'Sine.easeInOut'});
+        });
+
+        const gc=STATE.giftCharacter,pc=STATE.selectedCharacter;
+        const gn=gc==='kush'?'Kush':'Manna',pn=pc==='kush'?'Kush':'Manna';
+
+        this.time.delayedCall(2400,()=>{
+            this.showDlg(gn,"This is the sweetest\nthing ever...",()=>{
+                this.closeDlg();
+                this.time.delayedCall(300,()=>{
+                    this.showDlg(pn,"You deserve all of it\nand more.",()=>{
+                        this.closeDlg();
+                        this.time.delayedCall(1200,()=>this.endScreen());
+                    });
+                });
+            });
         });
     }
 
-    giftGivingSequence(player, giftChar) {
-        // Animate each collected item floating from player to gift character
-        const items = [...STATE.collectedItems];
-        let delay = 0;
-
-        items.forEach((itemKey, i) => {
-            this.time.delayedCall(delay, () => {
-                // Item appears above player
-                const item = this.add.image(player.x, player.y - 20, itemKey).setDepth(20);
-                item.setDisplaySize(16, 16);
-                item.setScale(0);
-
-                // Pop in
-                this.tweens.add({
-                    targets: item, scaleX: 1, scaleY: 1, duration: 200,
-                    ease: 'Back.easeOut',
-                    onUpdate: () => item.setDisplaySize(16, 16)
-                });
-
-                // Float to gift character
-                this.tweens.add({
-                    targets: item,
-                    x: giftChar.x, y: giftChar.y - 15,
-                    duration: 600, delay: 300, ease: 'Cubic.easeInOut',
-                    onComplete: () => {
-                        // Fade out with sparkle
-                        this.tweens.add({
-                            targets: item, alpha: 0, scaleX: 0.5, scaleY: 0.5,
-                            duration: 200,
-                            onUpdate: () => item.setDisplaySize(16 * item.scaleX, 16 * item.scaleY),
-                            onComplete: () => item.destroy()
-                        });
-                    }
-                });
-            });
-            delay += 800; // Time between each item
-        });
-
-        // After all items are given, show hearts
-        this.time.delayedCall(delay + 600, () => {
-            this.heartsSequence(player, giftChar);
-        });
-    }
-
-    heartsSequence(player, giftChar) {
-        const centerX = (player.x + giftChar.x) / 2;
-        const heartY = 50;
-        const spacing = 22;
-
-        // Yellow heart first
-        this.time.delayedCall(0, () => {
-            const yellow = this.add.image(centerX - spacing, heartY, 'heart_yellow').setDepth(30);
-            yellow.setScale(0);
-            this.tweens.add({
-                targets: yellow, scaleX: 1.5, scaleY: 1.5, duration: 500,
-                ease: 'Back.easeOut'
-            });
-            // Gentle pulse
-            this.time.delayedCall(500, () => {
-                this.tweens.add({
-                    targets: yellow, scaleX: 1.3, scaleY: 1.3, duration: 600,
-                    yoyo: true, repeat: -1, ease: 'Sine.easeInOut'
-                });
-            });
-        });
-
-        // Blue heart second
-        this.time.delayedCall(800, () => {
-            const blue = this.add.image(centerX, heartY, 'heart_blue').setDepth(30);
-            blue.setScale(0);
-            this.tweens.add({
-                targets: blue, scaleX: 1.5, scaleY: 1.5, duration: 500,
-                ease: 'Back.easeOut'
-            });
-            this.time.delayedCall(500, () => {
-                this.tweens.add({
-                    targets: blue, scaleX: 1.3, scaleY: 1.3, duration: 600,
-                    yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: 200
-                });
-            });
-        });
-
-        // Purple heart third
-        this.time.delayedCall(1600, () => {
-            const purple = this.add.image(centerX + spacing, heartY, 'heart_purple').setDepth(30);
-            purple.setScale(0);
-            this.tweens.add({
-                targets: purple, scaleX: 1.5, scaleY: 1.5, duration: 500,
-                ease: 'Back.easeOut'
-            });
-            this.time.delayedCall(500, () => {
-                this.tweens.add({
-                    targets: purple, scaleX: 1.3, scaleY: 1.3, duration: 600,
-                    yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: 400
-                });
-            });
-        });
-
-        // Final dialog after hearts settle
-        this.time.delayedCall(3000, () => {
-            this.finalDialog(player, giftChar);
-        });
-    }
-
-    finalDialog(player, giftChar) {
-        // Gift character speaks
-        this.showTextbox(
-            STATE.giftCharacter === 'kush' ? 'Kush' : 'Manna',
-            'This is the sweetest\nthing ever...',
-            STATE.giftCharacter === 'manna' ? '#f0a0b0' : '#6cb4ee',
-            () => {
-                // Player responds
-                this.showTextbox(
-                    STATE.selectedCharacter === 'kush' ? 'Kush' : 'Manna',
-                    'You deserve all of it\nand more.',
-                    STATE.selectedCharacter === 'kush' ? '#6cb4ee' : '#f0a0b0',
-                    () => {
-                        // Pause for emotional beat
-                        this.time.delayedCall(1500, () => {
-                            this.endScreen();
-                        });
-                    }
-                );
-            }
-        );
-    }
-
-    endScreen() {
-        this.cameras.main.fadeOut(1500, 0, 0, 0);
-        this.cameras.main.once('camerafadeoutcomplete', () => {
-            // Clear everything
-            this.children.removeAll(true);
-            this.cameras.main.setBackgroundColor('#000000');
+    endScreen(){
+        AUDIO.stopBGM();
+        this.cameras.main.fadeOut(1500);
+        this.time.delayedCall(1500,()=>{
+            this.children.removeAll();
+            this.cameras.main.setBackgroundColor('#080810');
             this.cameras.main.fadeIn(1000);
 
-            // Logo
-            const logo = this.add.image(120, 55, 'logo');
-            logo.setAlpha(0);
-            this.tweens.add({
-                targets: logo, alpha: 1, duration: 1000, delay: 500
+            // Stars
+            for(let i=0;i<25;i++){
+                const s=this.add.rectangle(Phaser.Math.Between(0,240),Phaser.Math.Between(0,160),1,1,0xffffff)
+                    .setAlpha(Phaser.Math.FloatBetween(0.05,0.2));
+                this.tweens.add({targets:s,alpha:0,duration:Phaser.Math.Between(800,2000),yoyo:true,repeat:-1});
+            }
+
+            const logo=this.add.image(120,40,'logo').setScale(0.78).setAlpha(0);
+            this.tweens.add({targets:logo,alpha:1,duration:1000,delay:500});
+
+            const made=this.add.text(120,80,'Made with \u2764 for you',{fontFamily:'monospace',fontSize:'7px',color:'#ff8cb3'}).setOrigin(0.5).setAlpha(0);
+            this.tweens.add({targets:made,alpha:1,duration:1000,delay:1500});
+
+            ['heart_y','heart_b','heart_p'].forEach((k,i)=>{
+                const h=this.add.image(100+i*20,100,k).setAlpha(0).setScale(1.1);
+                this.tweens.add({targets:h,alpha:1,duration:500,delay:2000+i*300});
+                this.tweens.add({targets:h,y:98,duration:1000,yoyo:true,repeat:-1,delay:2500+i*200,ease:'Sine.easeInOut'});
             });
 
-            // "Made with heart for you"
-            const madeWith = this.add.text(120, 95, 'Made with \u2764 for you', {
-                fontSize: '7px', fontFamily: 'monospace', color: '#f0a0b0',
-                align: 'center'
-            }).setOrigin(0.5).setAlpha(0);
-            this.tweens.add({
-                targets: madeWith, alpha: 1, duration: 1000, delay: 1500
+            const rp=this.add.text(120,135,'TAP TO PLAY AGAIN',{fontFamily:'monospace',fontSize:'6px',color:'#556'}).setOrigin(0.5).setAlpha(0);
+            this.tweens.add({targets:rp,alpha:1,duration:500,delay:3500});
+            this.tweens.add({targets:rp,alpha:0.3,duration:800,yoyo:true,repeat:-1,delay:4000});
+
+            this.time.delayedCall(3500,()=>{
+                const rst=()=>{AUDIO.playConfirm();STATE.currentLocation=0;STATE.collectedItems=[];
+                    this.cameras.main.fadeOut(500);this.time.delayedCall(500,()=>this.scene.start('Title'));};
+                this.input.on('pointerdown',rst);
+                this.input.keyboard.on('keydown-SPACE',rst);
+                this.input.keyboard.on('keydown-ENTER',rst);
             });
 
-            // Hearts row
-            const heartY = 115;
-            const hearts = [
-                this.add.image(108, heartY, 'heart_yellow').setScale(1).setAlpha(0).setDepth(5),
-                this.add.image(120, heartY, 'heart_blue').setScale(1).setAlpha(0).setDepth(5),
-                this.add.image(132, heartY, 'heart_purple').setScale(1).setAlpha(0).setDepth(5),
-            ];
-            hearts.forEach((h, i) => {
-                this.tweens.add({
-                    targets: h, alpha: 1, duration: 500, delay: 2000 + i * 300
-                });
-                this.tweens.add({
-                    targets: h, y: heartY - 2, duration: 800,
-                    yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
-                    delay: 2500 + i * 200
-                });
-            });
-
-            // "TAP TO PLAY AGAIN"
-            const replayText = this.add.text(120, 142, 'TAP TO PLAY AGAIN', {
-                fontSize: '6px', fontFamily: 'monospace', color: '#888888',
-                align: 'center'
-            }).setOrigin(0.5).setAlpha(0);
-
-            this.tweens.add({
-                targets: replayText, alpha: 1, duration: 1000, delay: 3500
-            });
-            this.tweens.add({
-                targets: replayText, alpha: 0.3, duration: 800,
-                yoyo: true, repeat: -1, delay: 4500
-            });
-
-            // Replay input
-            this.time.delayedCall(3500, () => {
-                this.input.once('pointerdown', () => {
-                    this.cameras.main.fadeOut(500, 0, 0, 0);
-                    this.cameras.main.once('camerafadeoutcomplete', () => {
-                        this.scene.start('TitleScene');
-                    });
-                });
-                this.input.keyboard.once('keydown-ENTER', () => {
-                    this.cameras.main.fadeOut(500, 0, 0, 0);
-                    this.cameras.main.once('camerafadeoutcomplete', () => {
-                        this.scene.start('TitleScene');
-                    });
-                });
-            });
+            AUDIO.playBGM('ending');
         });
     }
 }
 
-// ---- GAME CONFIG ----
-const config = {
+// ============================================================
+// GAME CONFIG
+// ============================================================
+new Phaser.Game({
     type: Phaser.CANVAS,
     width: 240,
     height: 160,
+    parent: 'game',
     pixelArt: true,
     roundPixels: true,
-    scale: {
-        mode: Phaser.Scale.FIT,
-        autoCenter: Phaser.Scale.CENTER_BOTH,
-    },
+    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     backgroundColor: '#000000',
-    scene: [BootScene, TitleScene, SelectScene, LocationScene, EndingScene],
-};
-
-// Launch the game
-const game = new Phaser.Game(config);
+    scene: [BootScene, TitleScene, SelectScene, LocationScene, EndingScene]
+});
 </script>
 </body>
 </html>
